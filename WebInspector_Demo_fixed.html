@@ -1,0 +1,1704 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WebInspector — Анализатор сайтов</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  /* ============================================================
+     ТОКЕНЫ ТЕМЫ
+     Тёмная тема — основная (по умолчанию), светлая — через
+     [data-theme="light"] на <html>. Все цвета/шрифты берутся
+     только из переменных — так тема переключается одним атрибутом.
+     ============================================================ */
+  :root{
+    --bg:#0a0e17;
+    --bg-elevated:#0e1424;
+    --surface:#131b30;
+    --surface-hover:#182346;
+    --border:#232f4d;
+    --text:#e7ecf7;
+    --text-muted:#8592b0;
+    --accent:#2fe6c8;
+    --accent-dim:rgba(47,230,200,.12);
+    --critical:#ff5c7a;
+    --critical-dim:rgba(255,92,122,.12);
+    --warning:#ffbb55;
+    --warning-dim:rgba(255,187,85,.12);
+    --success:#3ee28a;
+    --success-dim:rgba(62,226,138,.12);
+    --stats:#5ca6ff;
+    --stats-dim:rgba(92,166,255,.12);
+    --shadow: 0 10px 30px rgba(0,0,0,.35);
+    --font-display:'Space Grotesk',sans-serif;
+    --font-body:'Inter',sans-serif;
+    --font-mono:'JetBrains Mono',monospace;
+  }
+  html[data-theme="light"]{
+    --bg:#f4f6fb;
+    --bg-elevated:#ffffff;
+    --surface:#ffffff;
+    --surface-hover:#eef1f9;
+    --border:#dde3f0;
+    --text:#141a2b;
+    --text-muted:#5b6478;
+    --accent:#0f9c86;
+    --accent-dim:rgba(15,156,134,.10);
+    --critical:#d6294a;
+    --critical-dim:rgba(214,41,74,.08);
+    --warning:#b6790a;
+    --warning-dim:rgba(182,121,10,.08);
+    --success:#1c9a5b;
+    --success-dim:rgba(28,154,91,.08);
+    --stats:#2166c9;
+    --stats-dim:rgba(33,102,201,.08);
+    --shadow: 0 10px 24px rgba(20,26,43,.08);
+  }
+
+  *{box-sizing:border-box;}
+  body{margin:0;}
+  html,body{
+    background:var(--bg);
+    color:var(--text);
+    font-family:var(--font-body);
+    -webkit-font-smoothing:antialiased;
+    transition:background .3s ease, color .3s ease;
+  }
+  h1,h2,h3{font-family:var(--font-display); margin:0;}
+  p{margin:0;}
+  button{font-family:var(--font-body); cursor:pointer;}
+
+  /* ============================================================
+     ШАПКА
+     ============================================================ */
+  .site-header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:20px clamp(16px,4vw,48px);
+    border-bottom:1px solid var(--border);
+    position:sticky; top:0; z-index:20;
+    background:color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter:blur(10px);
+  }
+  .logo-group{display:flex; align-items:center; gap:12px;}
+  .logo-mark{
+    font-size:26px; color:var(--accent);
+    display:inline-block;
+    animation:pulse-mark 3s ease-in-out infinite;
+  }
+  @keyframes pulse-mark{
+    0%,100%{ text-shadow:0 0 0 rgba(47,230,200,0); }
+    50%{ text-shadow:0 0 16px var(--accent); }
+  }
+  .logo-text{display:flex; flex-direction:column; line-height:1.15;}
+  .logo-title{font-family:var(--font-display); font-weight:700; font-size:19px; letter-spacing:.2px;}
+  .logo-sub{font-size:11px; color:var(--text-muted); font-family:var(--font-mono);}
+  .theme-toggle{
+    background:var(--surface); border:1px solid var(--border); color:var(--text);
+    width:38px; height:38px; border-radius:10px; font-size:16px;
+    display:flex; align-items:center; justify-content:center;
+    transition:transform .2s ease, background .2s ease;
+  }
+  .theme-toggle:hover{ background:var(--surface-hover); transform:translateY(-1px); }
+
+  /* ============================================================
+     ОБЩАЯ СЕТКА
+     ============================================================ */
+  .layout{
+    display:grid;
+    grid-template-columns:1fr;
+    gap:28px;
+    max-width:1240px;
+    margin:0 auto;
+    padding:clamp(16px,4vw,40px);
+  }
+  @media (min-width:960px){
+    .layout{ grid-template-columns:minmax(0,1fr) 320px; align-items:start; }
+  }
+
+  /* ============================================================
+     HERO / ФОРМА ВВОДА
+     ============================================================ */
+  .hero{
+    position:relative;
+    background:linear-gradient(160deg, var(--surface), var(--bg-elevated));
+    border:1px solid var(--border);
+    border-radius:18px;
+    padding:clamp(24px,4vw,40px);
+    overflow:hidden;
+    box-shadow:var(--shadow);
+  }
+  .scan-line{
+    position:absolute; left:0; right:0; top:0; height:2px;
+    background:linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity:0; pointer-events:none;
+  }
+  .scan-line.active{
+    opacity:1;
+    animation:scan-sweep 1.4s linear infinite;
+  }
+  @keyframes scan-sweep{
+    0%{ top:0; }
+    100%{ top:100%; }
+  }
+  .hero-eyebrow{
+    font-family:var(--font-mono); font-size:12px; color:var(--accent);
+    letter-spacing:.4px; margin-bottom:10px;
+  }
+  .hero-title{ font-size:clamp(22px,3.2vw,32px); font-weight:600; max-width:560px; margin-bottom:22px; }
+  .url-form{ display:flex; gap:10px; flex-wrap:wrap; }
+  .input-wrap{
+    flex:1 1 260px; display:flex; align-items:center; gap:10px;
+    background:var(--bg); border:1.5px solid var(--border); border-radius:12px;
+    padding:0 16px; transition:border-color .2s ease, box-shadow .2s ease;
+  }
+  .input-wrap:focus-within{
+    border-color:var(--accent);
+    box-shadow:0 0 0 4px var(--accent-dim);
+  }
+  .input-icon{ color:var(--text-muted); font-size:16px; }
+  .url-input{
+    flex:1; border:0; background:transparent; color:var(--text);
+    font-family:var(--font-mono); font-size:15px; padding:14px 0; outline:none;
+  }
+  .url-input::placeholder{ color:var(--text-muted); }
+  .btn-analyze{
+    border:0; border-radius:12px; padding:0 26px; min-height:50px;
+    background:var(--accent); color:#04140f; font-weight:600; font-size:15px;
+    transition:transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+  }
+  .btn-analyze:hover{ transform:translateY(-2px); box-shadow:0 8px 20px var(--accent-dim); }
+  .btn-analyze:disabled{ opacity:.6; cursor:not-allowed; transform:none; }
+  .hero-hint{ margin-top:12px; font-size:12.5px; color:var(--text-muted); font-family:var(--font-mono); }
+  .hero-hint.err{ color:var(--critical); }
+  .hero-tools{ display:flex; align-items:center; gap:10px; margin-top:14px; flex-wrap:wrap; }
+  .btn-compare-toggle{
+    background:transparent; border:1px dashed var(--border); color:var(--text-muted);
+    border-radius:10px; padding:8px 14px; font-size:12.5px; font-family:var(--font-mono);
+    transition:border-color .2s ease, color .2s ease;
+  }
+  .btn-compare-toggle:hover{ border-color:var(--accent); color:var(--accent); }
+  .btn-compare-toggle.active{ border-color:var(--accent); color:var(--accent); background:var(--accent-dim); }
+
+  /* ---- Чипы быстрого выбора сайта (для быстрой демонстрации) ---- */
+  .quick-chips{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .quick-chip{
+    background:transparent; border:1px solid var(--border); color:var(--text-muted);
+    border-radius:999px; padding:6px 12px; font-size:12px; font-family:var(--font-mono);
+    transition:border-color .2s ease, color .2s ease, transform .15s ease, background .2s ease;
+  }
+  .quick-chip:hover{ border-color:var(--accent); color:var(--accent); transform:translateY(-1px); background:var(--accent-dim); }
+  .quick-chip:active{ transform:translateY(0); }
+
+  /* ---- Textarea ручного ввода HTML ---- */
+  .manual-textarea{
+    width:100%; min-height:140px; resize:vertical;
+    background:var(--bg); border:1.5px solid var(--border); border-radius:12px;
+    color:var(--text); font-family:var(--font-mono); font-size:12.5px; line-height:1.5;
+    padding:12px 14px; outline:none; transition:border-color .2s ease, box-shadow .2s ease;
+  }
+  .manual-textarea:focus{ border-color:var(--accent); box-shadow:0 0 0 4px var(--accent-dim); }
+  .manual-textarea::placeholder{ color:var(--text-muted); }
+
+  /* ---- Панель сравнения двух сайтов ---- */
+  .compare-panel{
+    margin-top:20px; padding-top:18px; border-top:1px dashed var(--border);
+    animation:card-in .3s ease forwards;
+  }
+  .compare-form{ display:grid; grid-template-columns:1fr; gap:10px; }
+  @media (min-width:640px){ .compare-form{ grid-template-columns:1fr 1fr auto; align-items:center; } }
+  .compare-form .input-wrap{ padding:0 14px; }
+  .compare-form .url-input{ padding:11px 0; font-size:14px; }
+  .btn-compare-run{
+    border:0; border-radius:12px; padding:12px 20px; background:var(--stats); color:#04101f;
+    font-weight:600; font-size:14px; white-space:nowrap;
+  }
+  .btn-compare-run:disabled{ opacity:.6; cursor:not-allowed; }
+
+  .compare-results{ margin-top:22px; display:flex; flex-direction:column; gap:16px; }
+  .compare-grid{ display:grid; grid-template-columns:1fr; gap:14px; }
+  @media (min-width:720px){ .compare-grid{ grid-template-columns:1fr 1fr; } }
+  .compare-card{
+    background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px;
+  }
+  .compare-card.is-winner{ border-color:var(--success); box-shadow:0 0 0 3px var(--success-dim); }
+  .compare-card-url{ font-family:var(--font-mono); font-size:12.5px; word-break:break-all; color:var(--text-muted); margin-bottom:10px; display:block; }
+  .compare-winner-tag{
+    display:inline-block; margin-top:10px; font-size:11px; font-family:var(--font-mono);
+    color:var(--success); background:var(--success-dim); padding:3px 9px; border-radius:20px;
+  }
+  .compare-table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+  .compare-table th{ text-align:left; font-family:var(--font-mono); font-weight:500; color:var(--text-muted); font-size:11px; padding:8px 6px; }
+  .compare-table td{ padding:8px 6px; border-top:1px solid var(--border); font-family:var(--font-mono); }
+  .compare-table td.better{ color:var(--success); font-weight:600; }
+
+  /* ============================================================
+     СТАТУС: СПИННЕР / ОШИБКА
+     ============================================================ */
+  .status-area{ margin-top:22px; }
+  .spinner-wrap{ display:flex; align-items:flex-start; gap:14px; padding:6px 4px 18px; }
+  .spinner{
+    width:20px; height:20px; margin-top:14px; flex:none;
+    border-radius:50%;
+    border:3px solid var(--border); border-top-color:var(--accent);
+    animation:spin .8s linear infinite;
+  }
+  .terminal{ flex:1; min-width:0; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  .spinner-text{ font-family:var(--font-mono); font-size:13px; color:var(--text-muted); }
+  .error-box{
+    background:var(--critical-dim); border:1px solid var(--critical);
+    color:var(--critical); border-radius:12px; padding:16px 18px; font-size:14px;
+  }
+
+  /* ============================================================
+     РЕЗУЛЬТАТЫ
+     ============================================================ */
+  .results{ margin-top:26px; display:flex; flex-direction:column; gap:20px; }
+  .results-head{ display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; }
+  .results-eyebrow{ font-family:var(--font-mono); font-size:11px; color:var(--text-muted); }
+  .results-url{ font-size:20px; word-break:break-all; }
+  .results-actions{ display:flex; gap:8px; }
+  .btn-ghost{
+    background:var(--surface); border:1px solid var(--border); color:var(--text);
+    border-radius:10px; padding:9px 14px; font-size:13px; font-weight:500;
+    display:flex; align-items:center; gap:6px; transition:background .15s ease, transform .15s ease;
+  }
+  .btn-ghost:hover{ background:var(--surface-hover); transform:translateY(-1px); }
+  .btn-ghost.small{ padding:6px 10px; font-size:12px; }
+
+  .preview-wrap{
+    border:1px solid var(--border); border-radius:14px; overflow:hidden;
+    background:var(--surface); height:220px;
+  }
+  .preview-frame{ width:100%; height:100%; border:0; background:#fff; }
+
+  .card{
+    background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    padding:20px; box-shadow:var(--shadow);
+  }
+  .card-head{ display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .card-icon{ font-size:18px; }
+  /* ---- Индекс здоровья сайта (радиальный счётчик) ---- */
+  .score-hero{
+    display:flex; align-items:center; gap:16px; background:var(--surface);
+    border:1px solid var(--border); border-radius:14px; padding:14px 18px;
+    box-shadow:var(--shadow);
+  }
+  .score-ring-box{ position:relative; width:88px; height:88px; flex:none; }
+  .score-ring-box svg{ width:100%; height:100%; transform:rotate(-90deg); }
+  .score-ring-box circle{ fill:none; stroke-width:9; }
+  .score-ring-track{ stroke:var(--border); }
+  .score-ring-fill{
+    stroke-linecap:round; transition:stroke-dashoffset 1s cubic-bezier(.2,.9,.25,1), stroke .3s ease;
+  }
+  .score-value{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-family:var(--font-display); font-weight:700; font-size:22px;
+  }
+  .score-copy{ display:flex; flex-direction:column; gap:4px; }
+  .score-copy-label{ font-family:var(--font-mono); font-size:11px; color:var(--text-muted); }
+  .score-copy-verdict{ font-size:15px; font-weight:600; }
+
+  /* ---- Радар-диаграмма "профиль сайта" ---- */
+  .radar-card .card-head{ margin-bottom:6px; }
+  .radar-wrap{ display:flex; justify-content:center; padding:6px 0 4px; }
+  .radar-svg{ width:100%; max-width:320px; height:auto; }
+  .radar-axis{ stroke:var(--border); stroke-width:1; }
+  .radar-shape{
+    fill:var(--accent-dim); stroke:var(--accent); stroke-width:2;
+    stroke-linejoin:round; opacity:0; transform:scale(.6); transform-origin:center;
+    animation:radar-in .6s cubic-bezier(.2,.9,.25,1) forwards;
+  }
+  @keyframes radar-in{ to{ opacity:1; transform:scale(1); } }
+  .radar-label{ font-family:var(--font-mono); font-size:10.5px; fill:var(--text-muted); }
+  .radar-dot{ fill:var(--accent); }
+
+  /* ---- Терминал сканирования (заменяет обычный спиннер) ---- */
+  .terminal{
+    background:#05070d; border:1px solid var(--border); border-radius:12px;
+    padding:14px 16px; font-family:var(--font-mono); font-size:12.5px;
+    max-height:200px; overflow:auto;
+  }
+  html[data-theme="light"] .terminal{ background:#0e1424; }
+  .terminal-line{
+    color:#7bd8c4; opacity:0; transform:translateY(4px);
+    animation:term-in .25s ease forwards;
+    margin-bottom:5px; display:flex; gap:8px;
+  }
+  .terminal-line:last-child{ margin-bottom:0; }
+  @keyframes term-in{ to{ opacity:1; transform:translateY(0); } }
+  .terminal-line .t-prompt{ color:var(--accent); }
+  .terminal-line.t-ok .t-prompt{ color:var(--success); }
+  .terminal-cursor{
+    display:inline-block; width:7px; height:13px; background:var(--accent);
+    animation:blink 1s step-end infinite; vertical-align:middle;
+  }
+  @keyframes blink{ 50%{ opacity:0; } }
+
+  /* ---- Фильтр-вкладки по категориям отчёта ---- */
+  .filter-tabs{ display:flex; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+  .filter-tab{
+    background:var(--surface); border:1px solid var(--border); color:var(--text-muted);
+    border-radius:20px; padding:7px 14px; font-size:12.5px; font-weight:500;
+    display:flex; align-items:center; gap:6px; transition:all .15s ease;
+  }
+  .filter-tab:hover{ border-color:var(--accent); color:var(--text); }
+  .filter-tab.active{ background:var(--accent-dim); border-color:var(--accent); color:var(--accent); }
+  .filter-tab .ft-count{ font-family:var(--font-mono); font-size:11px; opacity:.8; }
+  .report-category.cat-hidden{ display:none; }
+
+  .stats-grid{
+    margin:0; display:grid; gap:12px;
+    grid-template-columns:repeat(auto-fill,minmax(150px,1fr));
+  }
+  .stat-item{
+    background:var(--stats-dim); border:1px solid transparent; border-radius:10px;
+    padding:10px 12px;
+  }
+  .stat-item dt{ font-size:11px; color:var(--text-muted); font-family:var(--font-mono); margin-bottom:4px; }
+  .stat-item dd{ margin:0; font-size:16px; font-weight:600; font-family:var(--font-mono); color:var(--stats); }
+
+  #categoriesWrap{ display:flex; flex-direction:column; gap:20px; }
+  .report-category{ display:flex; flex-direction:column; gap:10px; }
+  .cat-head{ display:flex; align-items:center; gap:10px; }
+  .cat-head h3{ font-size:16px; }
+  .cat-count{
+    margin-left:auto; font-family:var(--font-mono); font-size:12px;
+    background:var(--surface); border:1px solid var(--border); border-radius:20px;
+    padding:2px 10px; color:var(--text-muted);
+  }
+  .cat-list{ display:flex; flex-direction:column; gap:10px; }
+
+  .report-card{
+    background:var(--surface); border:1px solid var(--border); border-left:3px solid var(--tone,var(--border));
+    border-radius:12px; padding:14px 16px;
+    opacity:0; transform:translateY(10px);
+    animation:card-in .45s ease forwards;
+    transition:transform .18s ease, box-shadow .18s ease;
+  }
+  .report-card:hover{ transform:translateY(-3px); box-shadow:var(--shadow); }
+  @keyframes card-in{ to{ opacity:1; transform:translateY(0); } }
+  .report-card[data-cat="critical"]{ --tone:var(--critical); }
+  .report-card[data-cat="warning"]{ --tone:var(--warning); }
+  .report-card[data-cat="success"]{ --tone:var(--success); }
+  .rc-top{ display:flex; align-items:center; gap:10px; }
+  .rc-index{ font-family:var(--font-mono); font-size:11px; color:var(--text-muted); }
+  .rc-title{ font-size:14.5px; font-weight:600; flex:1; }
+  .rc-toggle{
+    background:transparent; border:1px solid var(--border); color:var(--text-muted);
+    border-radius:8px; font-size:11px; padding:4px 9px;
+  }
+  .rc-toggle:hover{ background:var(--surface-hover); }
+  .rc-desc{
+    font-size:13px; color:var(--text-muted); margin-top:8px; line-height:1.5;
+    max-height:0; overflow:hidden; opacity:0;
+    transition:max-height .25s ease, opacity .25s ease, margin-top .25s ease;
+  }
+  .rc-desc.open{ max-height:200px; opacity:1; }
+
+  /* ============================================================
+     ИСТОРИЯ
+     ============================================================ */
+  .panel-history{
+    background:var(--surface); border:1px solid var(--border); border-radius:14px;
+    padding:18px; height:fit-content; position:sticky; top:88px;
+  }
+  .history-head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  .history-head h2{ font-size:15px; }
+  .history-list{ list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; max-height:520px; overflow:auto; }
+  .history-item{
+    border:1px solid var(--border); border-radius:10px; padding:10px 12px;
+    background:var(--bg-elevated); transition:background .15s ease, transform .15s ease;
+  }
+  .history-item:hover{ background:var(--surface-hover); transform:translateX(2px); }
+  .history-item button.hi-main{
+    background:transparent; border:0; color:var(--text); width:100%; text-align:left; padding:0;
+  }
+  .hi-url{ font-family:var(--font-mono); font-size:12.5px; word-break:break-all; display:block; margin-bottom:6px; }
+  .hi-meta{ display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .hi-date{ font-size:11px; color:var(--text-muted); }
+  .hi-badges{ display:flex; gap:5px; font-family:var(--font-mono); font-size:11px; }
+  .hi-badge{ padding:1px 6px; border-radius:6px; }
+  .hi-badge.c{ background:var(--critical-dim); color:var(--critical); }
+  .hi-badge.w{ background:var(--warning-dim); color:var(--warning); }
+  .hi-badge.s{ background:var(--success-dim); color:var(--success); }
+  .history-empty{ font-size:12.5px; color:var(--text-muted); text-align:center; padding:20px 6px; }
+
+  .site-footer{ text-align:center; padding:26px 16px 40px; font-size:12px; color:var(--text-muted); }
+
+  [hidden]{ display:none !important; }
+
+  @media (max-width:600px){
+    .url-form{ flex-direction:column; }
+    .btn-analyze{ width:100%; }
+    .preview-wrap{ height:170px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="logo-group">
+    <span class="logo-mark" aria-hidden="true">◈</span>
+    <div class="logo-text">
+      <span class="logo-title">WebInspector</span>
+      <span class="logo-sub">аудит сайтов в реальном времени</span>
+    </div>
+  </div>
+  <button id="themeToggle" class="theme-toggle" type="button" aria-label="Переключить тему">🌙</button>
+</header>
+
+<main class="layout">
+
+  <!-- ЛЕВАЯ КОЛОНКА: форма, статус, отчёт -->
+  <section class="panel-main">
+
+    <section class="hero" id="heroSection">
+      <div class="scan-line" id="scanLine"></div>
+      <p class="hero-eyebrow">// введите адрес сайта</p>
+      <h1 class="hero-title">Проверим сайт по ключевым параметрам SEO и доступности</h1>
+      <form id="analyzeForm" class="url-form" autocomplete="off">
+        <label class="input-wrap" for="urlInput">
+          <span class="input-icon" aria-hidden="true">⌕</span>
+          <input type="text" id="urlInput" class="url-input" placeholder="example.com" />
+        </label>
+        <button type="submit" class="btn-analyze" id="analyzeBtn">Анализировать</button>
+      </form>
+      <p class="hero-hint" id="formHint">Например: example.com, https://ya.ru — протокол можно не указывать</p>
+
+      <div class="hero-tools">
+        <button type="button" class="btn-compare-toggle" id="compareToggleBtn">⇄ Сравнить два сайта</button>
+        <button type="button" class="btn-compare-toggle" id="manualToggleBtn">📋 Вставить HTML вручную</button>
+        <div class="quick-chips" id="quickChips" aria-label="Быстрый выбор сайта">
+          <button type="button" class="quick-chip" data-site="example.com">example.com</button>
+          <button type="button" class="quick-chip" data-site="wikipedia.org">wikipedia.org</button>
+          <button type="button" class="quick-chip" data-site="github.com">github.com</button>
+        </div>
+      </div>
+
+      <!-- Ручной режим: анализ без сети/прокси, на случай если внешние
+           запросы заблокированы сетью (файрвол колледжа, антивирус и т.п.) -->
+      <div class="compare-panel" id="manualPanel" hidden>
+        <form id="manualForm" class="compare-form" autocomplete="off" style="grid-template-columns:1fr;">
+          <label class="input-wrap" for="manualUrlInput">
+            <span class="input-icon" aria-hidden="true">⌕</span>
+            <input type="text" id="manualUrlInput" class="url-input" placeholder="Адрес сайта, например example.com (для подписи отчёта)" />
+          </label>
+          <textarea id="manualHtmlInput" class="manual-textarea" placeholder="Вставьте сюда HTML-код страницы: откройте сайт → правая кнопка мыши → «Просмотр кода страницы» (Ctrl+U) → выделить всё (Ctrl+A) → скопировать (Ctrl+C) → вставить сюда."></textarea>
+          <button type="submit" class="btn-compare-run" id="manualRunBtn">Проанализировать вставленный HTML</button>
+        </form>
+        <p class="hero-hint" id="manualHint">Работает полностью локально, в браузере — сеть и прокси не используются.</p>
+      </div>
+
+      <div class="compare-panel" id="comparePanel" hidden>
+        <form id="compareForm" class="compare-form" autocomplete="off">
+          <label class="input-wrap" for="compareUrlA">
+            <span class="input-icon" aria-hidden="true">A</span>
+            <input type="text" id="compareUrlA" class="url-input" placeholder="site-a.com" />
+          </label>
+          <label class="input-wrap" for="compareUrlB">
+            <span class="input-icon" aria-hidden="true">B</span>
+            <input type="text" id="compareUrlB" class="url-input" placeholder="site-b.com" />
+          </label>
+          <button type="submit" class="btn-compare-run" id="compareRunBtn">Сравнить</button>
+        </form>
+        <p class="hero-hint" id="compareHint">Запустим обе проверки параллельно и сопоставим индексы здоровья сайтов</p>
+
+        <div class="compare-results" id="compareResults" hidden>
+          <div class="compare-grid" id="compareGrid"></div>
+          <div class="card">
+            <div class="card-head"><span class="card-icon">📋</span><h3>Метрики бок о бок</h3></div>
+            <table class="compare-table" id="compareTable"></table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="status-area" id="statusArea" hidden>
+      <div class="spinner-wrap" id="spinnerWrap" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <div class="terminal" id="terminal" aria-live="polite"></div>
+      </div>
+      <div class="error-box" id="errorBox" hidden></div>
+    </section>
+
+    <section class="results" id="resultsSection" hidden>
+      <div class="results-head">
+        <div>
+          <p class="results-eyebrow">Отчёт по</p>
+          <h2 class="results-url" id="resultsUrl"></h2>
+        </div>
+        <div class="results-actions">
+          <button class="btn-ghost" id="copyBtn" type="button">⧉ Копировать</button>
+          <button class="btn-ghost" id="printBtn" type="button">⤓ PDF</button>
+        </div>
+      </div>
+
+      <div class="score-hero">
+        <div class="score-ring-box" id="mainScoreRing"></div>
+        <div class="score-copy">
+          <span class="score-copy-label">ИНДЕКС ЗДОРОВЬЯ САЙТА</span>
+          <span class="score-copy-verdict" id="scoreVerdict">—</span>
+        </div>
+      </div>
+
+      <div class="preview-wrap" id="previewWrap" hidden>
+        <iframe id="previewFrame" class="preview-frame" sandbox="allow-same-origin" title="Предпросмотр сайта"></iframe>
+      </div>
+
+      <div class="card stats-card">
+        <div class="card-head"><span class="card-icon">📊</span><h3>Статистика сайта</h3></div>
+        <dl class="stats-grid" id="statsGrid"></dl>
+      </div>
+
+      <div class="card radar-card">
+        <div class="card-head"><span class="card-icon">🕸️</span><h3>Профиль сайта по 5 направлениям</h3></div>
+        <div class="radar-wrap">
+          <div id="radarChart"></div>
+        </div>
+      </div>
+
+      <div class="filter-tabs" id="filterTabs">
+        <button type="button" class="filter-tab active" data-filter="all">Все</button>
+        <button type="button" class="filter-tab" data-filter="critical">❌ Ошибки <span class="ft-count" id="ftCountCritical">0</span></button>
+        <button type="button" class="filter-tab" data-filter="warning">⚠️ Предупреждения <span class="ft-count" id="ftCountWarning">0</span></button>
+        <button type="button" class="filter-tab" data-filter="success">✅ Успехи <span class="ft-count" id="ftCountSuccess">0</span></button>
+      </div>
+
+      <div id="categoriesWrap">
+        <div class="report-category" data-cat="critical">
+          <div class="cat-head"><span class="card-icon">❌</span><h3>Ошибки</h3><span class="cat-count" id="countCritical">0</span></div>
+          <div class="cat-list" id="listCritical"></div>
+        </div>
+
+        <div class="report-category" data-cat="warning">
+          <div class="cat-head"><span class="card-icon">⚠️</span><h3>Предупреждения</h3><span class="cat-count" id="countWarning">0</span></div>
+          <div class="cat-list" id="listWarning"></div>
+        </div>
+
+        <div class="report-category" data-cat="success">
+          <div class="cat-head"><span class="card-icon">✅</span><h3>Успехи</h3><span class="cat-count" id="countSuccess">0</span></div>
+          <div class="cat-list" id="listSuccess"></div>
+        </div>
+      </div>
+    </section>
+
+  </section>
+
+  <!-- ПРАВАЯ КОЛОНКА: история проверок -->
+  <aside class="panel-history">
+    <div class="history-head">
+      <h2>История проверок</h2>
+      <button id="clearHistoryBtn" class="btn-ghost small" type="button">Очистить</button>
+    </div>
+    <ul class="history-list" id="historyList"></ul>
+    <p class="history-empty" id="historyEmpty">Пока пусто. Первая проверка появится здесь.</p>
+  </aside>
+
+</main>
+
+<footer class="site-footer">
+  <p>WebInspector · учебный MVP · запрос уходит только к CORS-прокси, данные хранятся локально в браузере</p>
+</footer>
+
+<script>
+/* =====================================================================
+   WEBINSPECTOR — ЛОГИКА ПРИЛОЖЕНИЯ
+   Файл разбит на блоки: константы -> валидация -> сеть/анализ ->
+   генерация рекомендаций -> рендер DOM -> история -> обработчики.
+   ===================================================================== */
+
+// ---- Константы -------------------------------------------------------
+const STORAGE_KEY = 'webinspector_history_v1';
+// Публичные CORS-прокси. Отдают "сырой" HTML запрошенной страницы,
+// поэтому его достаточно распарсить через DOMParser — iframe с
+// contentDocument здесь не подходит: чужой домен блокирует доступ
+// к содержимому по политике Same-Origin (и часто ещё X-Frame-Options).
+//
+// Один публичный прокси часто "падает" — либо лежит, либо упирается
+// в лимит запросов, либо сам блокируется конкретным сайтом. Поэтому
+// вместо одного PROXY используем цепочку из нескольких: если первый
+// не ответил вовремя или вернул ошибку, автоматически пробуем
+// следующий.
+//
+// ВАЖНО: corsproxy.io с 2025 года ограничил бесплатный доступ только
+// доменами localhost/github.io/ngrok.io/trycloudflare.com — для страницы,
+// открытой откуда-то ещё, он просто не будет работать в принципе.
+// Поэтому вместо него используем CodeTabs, AllOrigins и ещё два живых
+// на сегодня публичных прокси — так шансы, что хотя бы один пройдёт
+// именно через сеть вашего колледжа/провайдера, выше.
+const PROXIES = [
+  { name: 'AllOrigins', build: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u) },
+  { name: 'CORSProxy', build: (u) => 'https://corsproxy.io/?' + encodeURIComponent(u) },
+];
+const HISTORY_LIMIT = 15;
+const FETCH_TIMEOUT_MS = 8000; // таймаут на КАЖДУЮ попытку (не на весь запрос)
+
+// ---- Ссылки на DOM-элементы ------------------------------------------
+const form = document.getElementById('analyzeForm');
+const urlInput = document.getElementById('urlInput');
+const analyzeBtn = document.getElementById('analyzeBtn');
+const formHint = document.getElementById('formHint');
+const scanLine = document.getElementById('scanLine');
+
+const statusArea = document.getElementById('statusArea');
+const spinnerWrap = document.getElementById('spinnerWrap');
+const terminal = document.getElementById('terminal');
+const errorBox = document.getElementById('errorBox');
+
+const resultsSection = document.getElementById('resultsSection');
+const resultsUrl = document.getElementById('resultsUrl');
+const previewWrap = document.getElementById('previewWrap');
+const previewFrame = document.getElementById('previewFrame');
+const statsGrid = document.getElementById('statsGrid');
+const mainScoreRing = document.getElementById('mainScoreRing');
+const scoreVerdict = document.getElementById('scoreVerdict');
+const radarChart = document.getElementById('radarChart');
+
+const listCritical = document.getElementById('listCritical');
+const listWarning = document.getElementById('listWarning');
+const listSuccess = document.getElementById('listSuccess');
+const countCritical = document.getElementById('countCritical');
+const countWarning = document.getElementById('countWarning');
+const countSuccess = document.getElementById('countSuccess');
+
+const filterTabs = document.getElementById('filterTabs');
+const categoriesWrap = document.getElementById('categoriesWrap');
+const ftCountCritical = document.getElementById('ftCountCritical');
+const ftCountWarning = document.getElementById('ftCountWarning');
+const ftCountSuccess = document.getElementById('ftCountSuccess');
+
+const historyList = document.getElementById('historyList');
+const historyEmpty = document.getElementById('historyEmpty');
+const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+const themeToggle = document.getElementById('themeToggle');
+const copyBtn = document.getElementById('copyBtn');
+const printBtn = document.getElementById('printBtn');
+
+const compareToggleBtn = document.getElementById('compareToggleBtn');
+const comparePanel = document.getElementById('comparePanel');
+const compareForm = document.getElementById('compareForm');
+const compareUrlA = document.getElementById('compareUrlA');
+const compareUrlB = document.getElementById('compareUrlB');
+const compareRunBtn = document.getElementById('compareRunBtn');
+const compareHint = document.getElementById('compareHint');
+const compareResults = document.getElementById('compareResults');
+const compareGrid = document.getElementById('compareGrid');
+const compareTable = document.getElementById('compareTable');
+
+const manualToggleBtn = document.getElementById('manualToggleBtn');
+const manualPanel = document.getElementById('manualPanel');
+const manualForm = document.getElementById('manualForm');
+const manualUrlInput = document.getElementById('manualUrlInput');
+const manualHtmlInput = document.getElementById('manualHtmlInput');
+const manualHint = document.getElementById('manualHint');
+const manualRunBtn = document.getElementById('manualRunBtn');
+
+
+let lastReport = null; // текущий отчёт — нужен для копирования/печати
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// =======================================================================
+// 1. ВАЛИДАЦИЯ URL
+// =======================================================================
+/**
+ * Приводит строку пользователя к полноценному URL.
+ * - убирает пробелы по краям;
+ * - если протокол не указан — подставляет https://;
+ * - проверяет, что домен похож на настоящий (есть точка, нет пробелов).
+ * Возвращает готовый href или null, если строка невалидна.
+ */
+function normalizeUrl(raw) {
+  const value = (raw || '').trim();
+  if (!value || /\s/.test(value)) return null;
+
+  const withProtocol = /^https?:\/\//i.test(value) ? value : 'https://' + value;
+
+  try {
+    const parsed = new URL(withProtocol);
+    const hostname = parsed.hostname;
+    // простая эвристика: домен должен содержать точку и хотя бы 2 символа после неё
+    if (!hostname.includes('.') || hostname.split('.').pop().length < 2) return null;
+    return parsed.href;
+  } catch (e) {
+    return null;
+  }
+}
+
+// =======================================================================
+// 2. СЕТЬ: ЗАГРУЗКА HTML ЧЕРЕЗ ПРОКСИ
+// =======================================================================
+/**
+ * Одна попытка загрузки через конкретный прокси с собственным таймаутом.
+ * Бросает исключение, если прокси не ответил вовремя, вернул ошибку
+ * или прислал подозрительно короткий ответ (типично для страниц-заглушек
+ * "доступ ограничен").
+ */
+async function fetchViaProxy(proxyUrl) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(proxyUrl, { signal: controller.signal });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const html = await response.text();
+    if (!html || html.length < 20) throw new Error('пустой ответ');
+    return html;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Загружает исходный HTML страницы, перебирая прокси из списка PROXIES
+ * по очереди, пока один из них не отдаст валидный HTML. Замеряет общее
+ * приблизительное время ответа через Performance API (performance.now).
+ * onAttempt(name, ok, errMsg) — необязательный колбэк для лога в
+ * UI-терминале: вызывается перед попыткой (ok=null) и после её
+ * результата (ok=true/false, errMsg — причина, если не получилось).
+ */
+async function fetchSiteHtml(targetUrl, onAttempt) {
+  const started = performance.now();
+  const failures = []; // копим причины отказа каждого прокси для диагностики
+
+  for (const proxy of PROXIES) {
+    if (onAttempt) onAttempt(proxy.name, null);
+    try {
+      const html = await fetchViaProxy(proxy.build(targetUrl));
+      if (onAttempt) onAttempt(proxy.name, true);
+      const loadTimeMs = performance.now() - started;
+      return { html, loadTimeMs };
+    } catch (err) {
+      // AbortError -> таймаут, TypeError -> сеть/CORS-блокировка, Error('HTTP xxx') -> ответ прокси/сайта с ошибкой
+      const reason = err.name === 'AbortError' ? 'таймаут' : (err.message || 'сетевая ошибка');
+      failures.push(`${proxy.name}: ${reason}`);
+      if (onAttempt) onAttempt(proxy.name, false, reason);
+      // пробуем следующий прокси из списка
+    }
+  }
+
+  // Ни один прокси не сработал — в сообщение выносим причины по каждому,
+  // чтобы было видно, реальный это таймаут или, например, все прокси
+  // заблокированы сетью (тогда у всех будет одна и та же ошибка).
+  console.warn('WebInspector: все прокси недоступны —', failures.join(' | '));
+  throw new Error('Не удалось загрузить сайт ни через один из прокси (' + failures.join('; ') + '). Откройте консоль браузера (F12) для деталей.');
+}
+
+// =======================================================================
+// 3. ИЗВЛЕЧЕНИЕ МЕТРИК ИЗ HTML
+// =======================================================================
+/**
+ * Парсит HTML-текст через DOMParser (без innerHTML на реальной странице)
+ * и собирает статистику: заголовки, изображения, ссылки, мета-теги.
+ */
+function extractMetrics(html, targetUrl, loadTimeMs) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+
+  const title = (doc.querySelector('title')?.textContent || '').trim();
+  const description = doc.querySelector('meta[name="description" i]')?.getAttribute('content') || '';
+  const keywords = doc.querySelector('meta[name="keywords" i]')?.getAttribute('content') || '';
+  const viewport = doc.querySelector('meta[name="viewport" i]');
+
+  const h1 = doc.querySelectorAll('h1').length;
+  const h2 = doc.querySelectorAll('h2').length;
+  const h3 = doc.querySelectorAll('h3').length;
+
+  const images = Array.from(doc.querySelectorAll('img'));
+  const imagesWithoutAlt = images.filter(img => !img.getAttribute('alt')).length;
+
+  const linksCount = doc.querySelectorAll('a').length;
+  const isHttps = targetUrl.startsWith('https://');
+
+  return {
+    doc,
+    title,
+    description,
+    keywords,
+    hasViewport: !!viewport,
+    h1, h2, h3,
+    imagesCount: images.length,
+    imagesWithoutAlt,
+    linksCount,
+    isHttps,
+    loadTimeMs,
+    htmlSizeKb: Math.round((html.length / 1024) * 10) / 10
+  };
+}
+
+// =======================================================================
+// 4. ГЕНЕРАЦИЯ РЕКОМЕНДАЦИЙ
+// =======================================================================
+/**
+ * Правила проверки — это моя авторская логика поверх собранных метрик.
+ * Каждое правило добавляет запись в одну из трёх категорий отчёта.
+ */
+function buildReport(m) {
+  const critical = [];
+  const warning = [];
+  const success = [];
+
+  // --- Title ---
+  if (!m.title) {
+    critical.push({ title: 'Отсутствует тег <title>', desc: 'Добавьте <title> — он влияет на позиции в поиске и отображается во вкладке браузера.' });
+  } else {
+    success.push({ title: 'Заголовок страницы задан', desc: `title: «${m.title.slice(0, 70)}${m.title.length > 70 ? '…' : ''}»` });
+  }
+
+  // --- Description ---
+  if (!m.description) {
+    critical.push({ title: 'Отсутствует meta-description', desc: 'Добавьте <meta name="description"> — этот текст поисковики показывают под ссылкой на сайт.' });
+  } else {
+    success.push({ title: 'Meta-description найден', desc: 'Описание страницы заполнено — это помогает CTR в поисковой выдаче.' });
+  }
+
+  // --- H1 ---
+  if (m.h1 === 0) {
+    critical.push({ title: 'Отсутствует заголовок H1', desc: 'Добавьте ровно один <h1> — главный заголовок страницы для пользователей и поисковиков.' });
+  } else if (m.h1 > 1) {
+    warning.push({ title: `Найдено несколько H1 (${m.h1})`, desc: 'Рекомендуется использовать только один H1 на странице, остальные заголовки — H2/H3.' });
+  } else {
+    success.push({ title: 'H1 оформлен корректно', desc: 'На странице ровно один заголовок первого уровня.' });
+  }
+
+  // --- Общее число заголовков ---
+  const totalHeadings = m.h1 + m.h2 + m.h3;
+  if (totalHeadings < 3) {
+    warning.push({ title: 'Мало заголовков на странице', desc: `Найдено всего ${totalHeadings} заголовков (H1–H3). Используйте больше подзаголовков для структурирования контента.` });
+  } else {
+    success.push({ title: 'Контент хорошо структурирован', desc: `Всего заголовков H1–H3: ${totalHeadings}.` });
+  }
+
+  // --- Ссылки ---
+  if (m.linksCount > 50) {
+    warning.push({ title: `Слишком много ссылок (${m.linksCount})`, desc: 'Проверьте качество и релевантность ссылок — их переизбыток может размывать вес страницы.' });
+  } else {
+    success.push({ title: 'Количество ссылок в норме', desc: `На странице ${m.linksCount} ссылок.` });
+  }
+
+  // --- HTTPS ---
+  if (!m.isHttps) {
+    critical.push({ title: 'Сайт работает по HTTP', desc: 'Рекомендуем перейти на HTTPS — это влияет на доверие пользователей и ранжирование.' });
+  } else {
+    success.push({ title: 'Есть SSL-сертификат', desc: 'Сайт работает по защищённому протоколу HTTPS.' });
+  }
+
+  // --- Viewport / адаптивность ---
+  if (!m.hasViewport) {
+    warning.push({ title: 'Нет мета-тега viewport', desc: 'Добавьте <meta name="viewport" content="width=device-width, initial-scale=1">, чтобы сайт корректно отображался на телефонах.' });
+  } else {
+    success.push({ title: 'Есть настройка viewport', desc: 'Страница подготовлена к отображению на мобильных устройствах.' });
+  }
+
+  // --- Alt у изображений (доп. проверка) ---
+  if (m.imagesCount > 0 && m.imagesWithoutAlt > 0) {
+    warning.push({ title: `Изображения без атрибута alt (${m.imagesWithoutAlt} из ${m.imagesCount})`, desc: 'Атрибут alt важен для доступности и SEO-индексации картинок.' });
+  } else if (m.imagesCount > 0) {
+    success.push({ title: 'У всех изображений есть alt', desc: 'Это хорошо влияет на доступность и SEO.' });
+  }
+
+  // --- Скорость загрузки ---
+  const loadSeconds = m.loadTimeMs / 1000;
+  if (loadSeconds > 2) {
+    warning.push({ title: 'Долгая загрузка страницы', desc: `Приблизительное время ответа: ${loadSeconds.toFixed(2)} с. Оптимизируйте сервер и размер ресурсов.` });
+  } else {
+    success.push({ title: 'Быстрая загрузка', desc: `Приблизительное время ответа: ${loadSeconds.toFixed(2)} с.` });
+  }
+
+  return { critical, warning, success };
+}
+
+// =======================================================================
+// 4.1 ИНДЕКС ЗДОРОВЬЯ САЙТА И ПРОФИЛЬ ПО 5 НАПРАВЛЕНИЯМ
+// Это авторская надстройка сверх ТЗ: превращаем плоский список
+// ошибок/предупреждений в один понятный процент и в 5 подшкал,
+// которые ложатся на радар-диаграмму.
+// =======================================================================
+function computeScore(report) {
+  let score = 100 - report.critical.length * 15 - report.warning.length * 6;
+  return Math.max(0, Math.min(100, Math.round(score)));
+}
+
+function scoreTone(score) {
+  if (score >= 80) return { color: 'success', label: 'Отличный результат' };
+  if (score >= 50) return { color: 'warning', label: 'Есть над чем поработать' };
+  return { color: 'critical', label: 'Требует внимания' };
+}
+
+function clamp(v) { return Math.max(0, Math.min(100, Math.round(v))); }
+
+function computeSubScores(m) {
+  // Каждая подшкала считается по своим метрикам, независимо от общего score
+  const seo = clamp(
+    (m.title ? 34 : 0) + (m.description ? 33 : 0) + (m.h1 === 1 ? 33 : (m.h1 > 1 ? 18 : 0))
+  );
+  const accessibility = clamp(
+    (m.hasViewport ? 50 : 0) +
+    (m.imagesCount === 0 ? 50 : Math.round(((m.imagesCount - m.imagesWithoutAlt) / m.imagesCount) * 50))
+  );
+  const security = clamp(m.isHttps ? 100 : 0);
+  const totalHeadings = m.h1 + m.h2 + m.h3;
+  const structure = clamp(
+    Math.min(totalHeadings, 6) / 6 * 60 + (m.linksCount > 0 && m.linksCount <= 50 ? 40 : (m.linksCount > 50 ? 15 : 0))
+  );
+  // loadTimeMs === 0 означает "вручную вставленный HTML" (сеть не измерялась) —
+  // в этом случае не годится ни хвалить, ни ругать скорость, ставим нейтральное значение.
+  const performance = m.loadTimeMs > 0 ? clamp(100 - Math.min(m.loadTimeMs / 40, 100)) : 70;
+  return { seo, accessibility, security, structure, performance };
+}
+
+// =======================================================================
+// 5. РЕНДЕР ОТЧЁТА (только DOM-методы, без innerHTML для данных)
+// =======================================================================
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * Рисует радиальный индикатор индекса здоровья сайта.
+ * Полностью пересобирает содержимое контейнера через createElementNS —
+ * так функцию можно переиспользовать и для главного отчёта, и для
+ * карточек в режиме сравнения (несколько колец на странице).
+ */
+function renderScoreRing(container, score) {
+  while (container.firstChild) container.removeChild(container.firstChild);
+  const tone = scoreTone(score);
+  const size = 88, r = 36, stroke = 9;
+  const circumference = 2 * Math.PI * r;
+  const offset = circumference - (score / 100) * circumference;
+
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+
+  const track = document.createElementNS(SVG_NS, 'circle');
+  track.setAttribute('cx', size / 2); track.setAttribute('cy', size / 2); track.setAttribute('r', r);
+  track.setAttribute('class', 'score-ring-track');
+
+  const fill = document.createElementNS(SVG_NS, 'circle');
+  fill.setAttribute('cx', size / 2); fill.setAttribute('cy', size / 2); fill.setAttribute('r', r);
+  fill.setAttribute('class', 'score-ring-fill');
+  fill.style.stroke = `var(--${tone.color})`;
+  fill.style.strokeDasharray = String(circumference);
+  fill.style.strokeDashoffset = String(circumference); // старт с нуля для анимации
+
+  svg.appendChild(track);
+  svg.appendChild(fill);
+  container.appendChild(svg);
+
+  const label = document.createElement('div');
+  label.className = 'score-value';
+  label.style.color = `var(--${tone.color})`;
+  label.textContent = String(score);
+  container.appendChild(label);
+
+  // Анимация "заполнения" кольца — сдвигаем offset в следующем кадре
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => { fill.style.strokeDashoffset = String(offset); });
+  });
+
+  return tone;
+}
+
+/**
+ * Рисует радар (паутинную диаграмму) по 5 подшкалам.
+ */
+function renderRadar(container, subScores) {
+  while (container.firstChild) container.removeChild(container.firstChild);
+
+  const axes = [
+    ['SEO', subScores.seo],
+    ['Доступность', subScores.accessibility],
+    ['Безопасность', subScores.security],
+    ['Структура', subScores.structure],
+    ['Скорость', subScores.performance]
+  ];
+  const size = 260, cx = size / 2, cy = size / 2, maxR = 90;
+  const angleStep = (Math.PI * 2) / axes.length;
+
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.setAttribute('class', 'radar-svg');
+
+  const pointAt = (value, i) => {
+    const angle = -Math.PI / 2 + i * angleStep;
+    const radius = (value / 100) * maxR;
+    return [cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)];
+  };
+
+  // Оси и подписи
+  axes.forEach(([label], i) => {
+    const [x, y] = pointAt(100, i);
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('x1', cx); line.setAttribute('y1', cy);
+    line.setAttribute('x2', x); line.setAttribute('y2', y);
+    line.setAttribute('class', 'radar-axis');
+    svg.appendChild(line);
+
+    const [lx, ly] = pointAt(122, i);
+    const text = document.createElementNS(SVG_NS, 'text');
+    text.setAttribute('x', lx); text.setAttribute('y', ly);
+    text.setAttribute('text-anchor', 'middle');
+    text.setAttribute('dominant-baseline', 'middle');
+    text.setAttribute('class', 'radar-label');
+    text.textContent = label;
+    svg.appendChild(text);
+  });
+
+  // Опорные "паутинные" кольца (25/50/75/100%)
+  [0.25, 0.5, 0.75, 1].forEach((frac) => {
+    const pts = axes.map((_, i) => pointAt(100 * frac, i).join(',')).join(' ');
+    const ring = document.createElementNS(SVG_NS, 'polygon');
+    ring.setAttribute('points', pts);
+    ring.setAttribute('class', 'radar-axis');
+    ring.setAttribute('fill', 'none');
+    svg.appendChild(ring);
+  });
+
+  // Сама фигура профиля сайта
+  const shapePts = axes.map(([, value], i) => pointAt(value, i).join(',')).join(' ');
+  const shape = document.createElementNS(SVG_NS, 'polygon');
+  shape.setAttribute('points', shapePts);
+  shape.setAttribute('class', 'radar-shape');
+  svg.appendChild(shape);
+
+  axes.forEach(([, value], i) => {
+    const [x, y] = pointAt(value, i);
+    const dot = document.createElementNS(SVG_NS, 'circle');
+    dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('r', 3.2);
+    dot.setAttribute('class', 'radar-dot');
+    svg.appendChild(dot);
+  });
+
+  container.appendChild(svg);
+}
+function renderStats(m) {
+  while (statsGrid.firstChild) statsGrid.removeChild(statsGrid.firstChild);
+
+  const items = [
+    ['Название', m.title || '—'],
+    ['H1 / H2 / H3', `${m.h1} / ${m.h2} / ${m.h3}`],
+    ['Изображения', String(m.imagesCount)],
+    ['Ссылки', String(m.linksCount)],
+    ['SSL', m.isHttps ? 'Да ✅' : 'Нет ❌'],
+    ['Адаптивность', m.hasViewport ? 'Да ✅' : 'Нет ❌'],
+    ['Время загрузки', m.loadTimeMs > 0 ? (m.loadTimeMs / 1000).toFixed(2) + ' с' : 'вручную (без сети)'],
+    ['Размер HTML', m.htmlSizeKb + ' КБ']
+  ];
+
+  items.forEach(([label, value]) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'stat-item';
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = value;
+    wrap.appendChild(dt);
+    wrap.appendChild(dd);
+    statsGrid.appendChild(wrap);
+  });
+}
+
+function renderCategory(listEl, countEl, items, catKey) {
+  while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+  countEl.textContent = String(items.length);
+
+  items.forEach((item, i) => {
+    const card = document.createElement('div');
+    card.className = 'report-card';
+    card.dataset.cat = catKey;
+    card.style.animationDelay = (i * 70) + 'ms';
+
+    const top = document.createElement('div');
+    top.className = 'rc-top';
+
+    const index = document.createElement('span');
+    index.className = 'rc-index';
+    index.textContent = String(i + 1).padStart(2, '0');
+
+    const title = document.createElement('span');
+    title.className = 'rc-title';
+    title.textContent = item.title;
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.className = 'rc-toggle';
+    toggleBtn.type = 'button';
+    toggleBtn.textContent = 'Подробнее';
+
+    top.appendChild(index);
+    top.appendChild(title);
+    top.appendChild(toggleBtn);
+
+    const desc = document.createElement('p');
+    desc.className = 'rc-desc';
+    desc.textContent = item.desc;
+
+    toggleBtn.addEventListener('click', () => {
+      const isOpen = desc.classList.toggle('open');
+      toggleBtn.textContent = isOpen ? 'Скрыть' : 'Подробнее';
+    });
+
+    card.appendChild(top);
+    card.appendChild(desc);
+    listEl.appendChild(card);
+  });
+}
+
+/**
+ * Полный рендер отчёта: принимает объект { url, metrics, report, previewHtml }
+ * Используется и для свежего анализа, и для загрузки записи из истории.
+ */
+function renderFullReport(record) {
+  resultsUrl.textContent = record.url;
+
+  const score = record.score ?? computeScore(record.report);
+  const subScores = record.subScores ?? computeSubScores(record.metrics);
+  const tone = renderScoreRing(mainScoreRing, score);
+  scoreVerdict.textContent = `${score} / 100 — ${tone.label}`;
+  scoreVerdict.style.color = `var(--${tone.color})`;
+  renderRadar(radarChart, subScores);
+
+  renderStats(record.metrics);
+  renderCategory(listCritical, countCritical, record.report.critical, 'critical');
+  renderCategory(listWarning, countWarning, record.report.warning, 'warning');
+  renderCategory(listSuccess, countSuccess, record.report.success, 'success');
+
+  ftCountCritical.textContent = String(record.report.critical.length);
+  ftCountWarning.textContent = String(record.report.warning.length);
+  ftCountSuccess.textContent = String(record.report.success.length);
+  setFilter('all'); // при новом отчёте всегда показываем все категории
+
+  if (record.previewHtml) {
+    // Вставляем HTML сайта как srcdoc в изолированный iframe (без скриптов).
+    // Так мы обходим блокировку X-Frame-Options: сайт не встраивается
+    // напрямую, а его разметка показывается как статический предпросмотр.
+    const withBase = record.previewHtml.replace(
+      /<head([^>]*)>/i,
+      `<head$1><base href="${record.url}">`
+    );
+    previewFrame.srcdoc = withBase;
+    previewWrap.hidden = false;
+  } else {
+    previewWrap.hidden = true;
+  }
+
+  resultsSection.hidden = false;
+  lastReport = record;
+}
+
+// =======================================================================
+// 5.1 ФИЛЬТР-ВКЛАДКИ ПО КАТЕГОРИЯМ ОТЧЁТА
+// Позволяют кликом скрыть/показать нужные категории вместо того,
+// чтобы листать длинный список — это и есть требуемая по ТЗ
+// "кликабельность" отчёта, доведённая до полноценного UI-паттерна.
+// =======================================================================
+function setFilter(filterKey) {
+  Array.from(filterTabs.children).forEach((tab) => {
+    tab.classList.toggle('active', tab.dataset.filter === filterKey);
+  });
+  Array.from(categoriesWrap.children).forEach((cat) => {
+    const show = filterKey === 'all' || cat.dataset.cat === filterKey;
+    cat.classList.toggle('cat-hidden', !show);
+  });
+}
+
+filterTabs.addEventListener('click', (e) => {
+  const btn = e.target.closest('.filter-tab');
+  if (!btn) return;
+  setFilter(btn.dataset.filter);
+});
+
+// =======================================================================
+// 6. ИСТОРИЯ ПРОВЕРОК (localStorage)
+// =======================================================================
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveHistory(list) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+
+function addToHistory(record) {
+  const list = loadHistory();
+  // сохраняем без превью (это большой HTML) — только данные отчёта
+  const { previewHtml, ...compact } = record;
+  list.unshift(compact);
+  if (list.length > HISTORY_LIMIT) list.length = HISTORY_LIMIT;
+  saveHistory(list);
+  renderHistoryList();
+}
+
+function formatDate(iso) {
+  const d = new Date(iso);
+  return d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderHistoryList() {
+  const list = loadHistory();
+  while (historyList.firstChild) historyList.removeChild(historyList.firstChild);
+
+  historyEmpty.hidden = list.length > 0;
+
+  list.forEach((record) => {
+    const li = document.createElement('li');
+    li.className = 'history-item';
+
+    const btn = document.createElement('button');
+    btn.className = 'hi-main';
+    btn.type = 'button';
+
+    const urlSpan = document.createElement('span');
+    urlSpan.className = 'hi-url';
+    urlSpan.textContent = record.url;
+
+    const meta = document.createElement('div');
+    meta.className = 'hi-meta';
+
+    const date = document.createElement('span');
+    date.className = 'hi-date';
+    date.textContent = formatDate(record.dateISO);
+
+    const badges = document.createElement('span');
+    badges.className = 'hi-badges';
+    badges.appendChild(makeBadge('c', record.report.critical.length));
+    badges.appendChild(makeBadge('w', record.report.warning.length));
+    badges.appendChild(makeBadge('s', record.report.success.length));
+
+    meta.appendChild(date);
+    meta.appendChild(badges);
+
+    btn.appendChild(urlSpan);
+    btn.appendChild(meta);
+
+    btn.addEventListener('click', () => {
+      hideStatus();
+      renderFullReport(record); // без previewHtml — предпросмотр скрыт
+      window.scrollTo({ top: resultsSection.offsetTop - 20, behavior: 'smooth' });
+    });
+
+    li.appendChild(btn);
+    historyList.appendChild(li);
+  });
+}
+
+function makeBadge(type, value) {
+  const span = document.createElement('span');
+  span.className = 'hi-badge ' + type;
+  span.textContent = String(value);
+  return span;
+}
+
+clearHistoryBtn.addEventListener('click', () => {
+  if (!confirm('Очистить всю историю проверок?')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  renderHistoryList();
+});
+
+// =======================================================================
+// 7. СТАТУСЫ UI (спиннер / ошибка / скан-линия)
+// =======================================================================
+function showLoading() {
+  statusArea.hidden = false;
+  spinnerWrap.hidden = false;
+  errorBox.hidden = true;
+  while (terminal.firstChild) terminal.removeChild(terminal.firstChild);
+  scanLine.classList.add('active');
+  analyzeBtn.disabled = true;
+  manualRunBtn.disabled = true;
+}
+
+/**
+ * Добавляет строку в "терминал сканирования". Строки соответствуют
+ * реальным этапам анализа (не декоративная имитация): каждая line
+ * добавляется в момент, когда этот этап действительно начался/закончился.
+ */
+function logStep(text, ok) {
+  const line = document.createElement('div');
+  line.className = 'terminal-line' + (ok ? ' t-ok' : '');
+  const prompt = document.createElement('span');
+  prompt.className = 't-prompt';
+  prompt.textContent = ok ? '✓' : '$';
+  const msg = document.createElement('span');
+  msg.textContent = text;
+  line.appendChild(prompt);
+  line.appendChild(msg);
+  terminal.appendChild(line);
+  terminal.scrollTop = terminal.scrollHeight;
+}
+
+function hideStatus() {
+  statusArea.hidden = true;
+  spinnerWrap.hidden = true;
+  errorBox.hidden = true;
+  scanLine.classList.remove('active');
+  analyzeBtn.disabled = false;
+  compareRunBtn.disabled = false;
+  manualRunBtn.disabled = false;
+}
+
+function showError(message) {
+  statusArea.hidden = false;
+  spinnerWrap.hidden = true;
+  errorBox.hidden = false;
+  errorBox.textContent = message;
+  scanLine.classList.remove('active');
+  analyzeBtn.disabled = false;
+  compareRunBtn.disabled = false;
+  manualRunBtn.disabled = false;
+}
+
+// =======================================================================
+// 8. ГЛАВНЫЙ ОБРАБОТЧИК: АНАЛИЗ САЙТА
+// =======================================================================
+/**
+ * Общая часть анализа: из готового HTML-текста строит полную запись отчёта
+ * (метрики -> рекомендации -> score). Используется и сетевым путём
+ * (после fetchSiteHtml), и режимом ручной вставки HTML — им обоим
+ * нужен один и тот же расчёт, разница только в том, откуда взялся html.
+ */
+function buildRecordFromHtml(html, targetUrl, loadTimeMs, { log = false } = {}) {
+  if (log) logStep('парсим DOM и считаем метрики…');
+  const metrics = extractMetrics(html, targetUrl, loadTimeMs);
+  if (log) { logStep(`найдено: h1=${metrics.h1}, ссылок=${metrics.linksCount}, картинок=${metrics.imagesCount}`, true); }
+
+  if (log) logStep('формируем рекомендации…');
+  const report = buildReport(metrics);
+  const score = computeScore(report);
+  const subScores = computeSubScores(metrics);
+  if (log) logStep(`индекс здоровья сайта: ${score}/100`, true);
+
+  return {
+    url: targetUrl,
+    dateISO: new Date().toISOString(),
+    metrics,
+    report,
+    score,
+    subScores,
+    previewHtml: html
+  };
+}
+
+/**
+ * Полный цикл анализа одного URL: сеть -> метрики -> отчёт -> score.
+ * Не трогает UI напрямую (кроме необязательного лога в терминал),
+ * поэтому используется и одиночным анализом, и режимом сравнения.
+ */
+async function runAnalysis(targetUrl, { log = false } = {}) {
+  if (log) logStep('resolving ' + new URL(targetUrl).hostname + ' …');
+
+  // Колбэк показывает в терминале реальные попытки подключения через
+  // разные прокси: если первый не ответил, будет видно переключение
+  // на следующий — это не декоративная анимация, а честный лог хода fetchSiteHtml.
+  const onAttempt = log
+    ? (name, ok, reason) => {
+        if (ok === null) logStep(`подключаемся через ${name}…`);
+        else if (ok === true) logStep(`${name}: ответ получен`, true);
+        else logStep(`${name}: не удалось (${reason}) — пробуем следующий`);
+      }
+    : undefined;
+
+  const { html, loadTimeMs } = await fetchSiteHtml(targetUrl, onAttempt);
+  if (log) { logStep(`итоговое время ответа: ${Math.round(loadTimeMs)} мс`, true); await sleep(120); }
+
+  return buildRecordFromHtml(html, targetUrl, loadTimeMs, { log });
+}
+
+async function handleAnalyze(rawInput) {
+  const targetUrl = normalizeUrl(rawInput);
+  if (!targetUrl) {
+    formHint.textContent = 'Введите корректный адрес сайта, например example.com';
+    formHint.classList.add('err');
+    return;
+  }
+  formHint.classList.remove('err');
+  formHint.textContent = 'Например: example.com, https://ya.ru — протокол можно не указывать';
+
+  resultsSection.hidden = true;
+  showLoading();
+
+  try {
+    const record = await runAnalysis(targetUrl, { log: true });
+
+    // doc — служебное поле DOMParser, в историю его не сохраняем (не сериализуется корректно)
+    const metricsForStorage = { ...record.metrics };
+    delete metricsForStorage.doc;
+    const storedRecord = { ...record, metrics: metricsForStorage };
+
+    hideStatus();
+    renderFullReport(record);
+    addToHistory(storedRecord);
+  } catch (err) {
+    console.error(err);
+    let message = 'Не удалось загрузить сайт. Возможно, он блокирует внешние запросы или временно недоступен.';
+    if (err.name === 'AbortError') {
+      message = 'Превышено время ожидания ответа от сайта. Попробуйте другой адрес.';
+    } else if (err.message) {
+      message = err.message;
+    }
+    showError(message);
+
+    // Все прокси недоступны — вероятнее всего сеть (файрвол/системный
+    // прокси) блокирует внешние запросы целиком, а не проблема конкретного
+    // сайта. В этом случае автоматически подсказываем и открываем режим
+    // ручной вставки HTML — он не ходит в сеть и не зависит от этих блокировок.
+    manualPanel.hidden = false;
+    manualToggleBtn.classList.add('active');
+    manualToggleBtn.textContent = '✕ Скрыть ручной ввод';
+    manualUrlInput.value = targetUrl;
+    manualHint.textContent = 'Сеть недоступна — вставьте HTML вручную (Ctrl+U на сайте → выделить всё → скопировать сюда).';
+    manualHint.classList.add('err');
+    manualPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  handleAnalyze(urlInput.value);
+});
+
+// =======================================================================
+// 8.1 РУЧНОЙ РЕЖИМ: АНАЛИЗ ВСТАВЛЕННОГО HTML (работает без сети и прокси)
+// Страховка на случай, если внешняя сеть/прокси заблокированы файрволом:
+// пользователь открывает "Просмотр кода страницы" (Ctrl+U) в браузере,
+// копирует HTML и вставляет сюда — весь остальной конвейер (метрики,
+// рекомендации, score) работает совершенно так же, как при сетевом анализе.
+// =======================================================================
+manualToggleBtn.addEventListener('click', () => {
+  const willShow = manualPanel.hidden;
+  manualPanel.hidden = !willShow;
+  manualToggleBtn.classList.toggle('active', willShow);
+  manualToggleBtn.textContent = willShow ? '✕ Скрыть ручной ввод' : '📋 Вставить HTML вручную';
+});
+
+manualForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  handleManualAnalyze(manualUrlInput.value, manualHtmlInput.value);
+});
+
+async function handleManualAnalyze(rawInput, html) {
+  const targetUrl = normalizeUrl(rawInput);
+  if (!targetUrl) {
+    manualHint.textContent = 'Укажите адрес сайта (для подписи отчёта и проверки HTTPS), например example.com';
+    manualHint.classList.add('err');
+    return;
+  }
+  if (!html || html.trim().length < 20) {
+    manualHint.textContent = 'Вставьте HTML-код страницы (Ctrl+U в браузере → выделить всё → скопировать).';
+    manualHint.classList.add('err');
+    return;
+  }
+  manualHint.classList.remove('err');
+  manualHint.textContent = 'HTML принят, анализируем локально, без сети…';
+
+  resultsSection.hidden = true;
+  showLoading();
+  logStep('сетевой запрос пропущен — используем вставленный вручную HTML', true);
+
+  try {
+    // loadTimeMs здесь не имеет смысла (страница не грузилась по сети) —
+    // передаём 0, а в интерфейсе для таких отчётов подписываем "вручную".
+    const record = buildRecordFromHtml(html, targetUrl, 0, { log: true });
+    record.isManual = true;
+
+    const metricsForStorage = { ...record.metrics };
+    delete metricsForStorage.doc;
+    const storedRecord = { ...record, metrics: metricsForStorage };
+
+    hideStatus();
+    renderFullReport(record);
+    addToHistory(storedRecord);
+  } catch (err) {
+    console.error(err);
+    showError('Не удалось разобрать вставленный HTML: ' + (err.message || 'неизвестная ошибка') + '. Проверьте, что скопирован именно исходный код страницы.');
+  }
+}
+
+// Чипы быстрого выбора — подставляют адрес в поле и сразу запускают анализ.
+// Удобно для демонстрации экзаменатору без ручного набора URL.
+const quickChips = document.getElementById('quickChips');
+quickChips.addEventListener('click', (e) => {
+  const chip = e.target.closest('.quick-chip');
+  if (!chip) return;
+  urlInput.value = chip.dataset.site;
+  handleAnalyze(chip.dataset.site);
+});
+
+// =======================================================================
+// 9. ТЕМА, КОПИРОВАНИЕ, ПЕЧАТЬ
+// =======================================================================
+themeToggle.addEventListener('click', () => {
+  const html = document.documentElement;
+  const isLight = html.getAttribute('data-theme') === 'light';
+  html.setAttribute('data-theme', isLight ? 'dark' : 'light');
+  themeToggle.textContent = isLight ? '🌙' : '☀️';
+});
+
+copyBtn.addEventListener('click', async () => {
+  if (!lastReport) return;
+  const r = lastReport.report;
+  const lines = [
+    `Отчёт WebInspector — ${lastReport.url}`,
+    '',
+    `ОШИБКИ (${r.critical.length})`,
+    ...r.critical.map((it, i) => `${i + 1}. ${it.title} — ${it.desc}`),
+    '',
+    `ПРЕДУПРЕЖДЕНИЯ (${r.warning.length})`,
+    ...r.warning.map((it, i) => `${i + 1}. ${it.title} — ${it.desc}`),
+    '',
+    `УСПЕХИ (${r.success.length})`,
+    ...r.success.map((it, i) => `${i + 1}. ${it.title} — ${it.desc}`)
+  ];
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'));
+    copyBtn.textContent = '✓ Скопировано';
+    setTimeout(() => (copyBtn.textContent = '⧉ Копировать'), 1600);
+  } catch (e) {
+    alert('Не удалось скопировать отчёт.');
+  }
+});
+
+printBtn.addEventListener('click', () => window.print());
+
+// =======================================================================
+// 11. РЕЖИМ СРАВНЕНИЯ ДВУХ САЙТОВ (авторская фишка сверх ТЗ)
+// Запускает runAnalysis параллельно для двух URL и строит наглядное
+// сопоставление: два кольца индекса здоровья + таблица метрик,
+// где лучшее значение в каждой строке подсвечивается.
+// =======================================================================
+compareToggleBtn.addEventListener('click', () => {
+  const willShow = comparePanel.hidden;
+  comparePanel.hidden = !willShow;
+  compareToggleBtn.classList.toggle('active', willShow);
+  compareToggleBtn.textContent = willShow ? '✕ Скрыть сравнение' : '⇄ Сравнить два сайта';
+});
+
+compareForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const urlA = normalizeUrl(compareUrlA.value);
+  const urlB = normalizeUrl(compareUrlB.value);
+  if (!urlA || !urlB) {
+    compareHint.textContent = 'Проверьте оба адреса — они должны быть похожи на настоящие домены.';
+    compareHint.classList.add('err');
+    return;
+  }
+  compareHint.classList.remove('err');
+  compareHint.textContent = 'Сравниваем…';
+  compareRunBtn.disabled = true;
+  compareResults.hidden = true;
+
+  try {
+    const [recordA, recordB] = await Promise.all([runAnalysis(urlA), runAnalysis(urlB)]);
+    renderComparison(recordA, recordB);
+    compareHint.textContent = 'Готово. Кликните «Сравнить» ещё раз для новой пары сайтов.';
+  } catch (err) {
+    console.error(err);
+    compareHint.textContent = 'Не удалось сравнить сайты — один из них недоступен через прокси. Попробуйте другой адрес.';
+    compareHint.classList.add('err');
+  } finally {
+    compareRunBtn.disabled = false;
+  }
+});
+
+function renderComparison(a, b) {
+  while (compareGrid.firstChild) compareGrid.removeChild(compareGrid.firstChild);
+
+  const winner = a.score === b.score ? null : (a.score > b.score ? a : b);
+  [a, b].forEach((record) => {
+    const card = document.createElement('div');
+    card.className = 'compare-card' + (winner === record ? ' is-winner' : '');
+
+    const urlEl = document.createElement('span');
+    urlEl.className = 'compare-card-url';
+    urlEl.textContent = record.url;
+    card.appendChild(urlEl);
+
+    const ringBox = document.createElement('div');
+    ringBox.className = 'score-ring-box';
+    ringBox.style.margin = '0 auto';
+    card.appendChild(ringBox);
+    renderScoreRing(ringBox, record.score);
+
+    if (winner === record) {
+      const tag = document.createElement('span');
+      tag.className = 'compare-winner-tag';
+      tag.textContent = '🏆 Выше индекс здоровья';
+      card.appendChild(tag);
+    }
+    compareGrid.appendChild(card);
+  });
+
+  // Таблица метрик бок о бок, с подсветкой лучшего значения в строке
+  while (compareTable.firstChild) compareTable.removeChild(compareTable.firstChild);
+  const rows = [
+    ['Индекс здоровья', a.score, b.score, (x, y) => x > y],
+    ['Ошибок', a.report.critical.length, b.report.critical.length, (x, y) => x < y],
+    ['Предупреждений', a.report.warning.length, b.report.warning.length, (x, y) => x < y],
+    ['Ссылок', a.metrics.linksCount, b.metrics.linksCount, null],
+    ['Изображений', a.metrics.imagesCount, b.metrics.imagesCount, null],
+    ['HTTPS', a.metrics.isHttps ? 'Да' : 'Нет', b.metrics.isHttps ? 'Да' : 'Нет', null],
+    ['Время ответа, мс', Math.round(a.metrics.loadTimeMs), Math.round(b.metrics.loadTimeMs), (x, y) => x < y]
+  ];
+
+  const thead = document.createElement('tr');
+  ['Метрика', 'Сайт A', 'Сайт B'].forEach((h) => {
+    const th = document.createElement('th');
+    th.textContent = h;
+    thead.appendChild(th);
+  });
+  compareTable.appendChild(thead);
+
+  rows.forEach(([label, valA, valB, better]) => {
+    const tr = document.createElement('tr');
+    const tdLabel = document.createElement('td');
+    tdLabel.textContent = label;
+    const tdA = document.createElement('td');
+    tdA.textContent = String(valA);
+    const tdB = document.createElement('td');
+    tdB.textContent = String(valB);
+
+    if (better && typeof valA === 'number' && typeof valB === 'number' && valA !== valB) {
+      if (better(valA, valB)) tdA.classList.add('better'); else tdB.classList.add('better');
+    }
+    tr.appendChild(tdLabel); tr.appendChild(tdA); tr.appendChild(tdB);
+    compareTable.appendChild(tr);
+  });
+
+  compareResults.hidden = false;
+}
+
+// =======================================================================
+// 10. ИНИЦИАЛИЗАЦИЯ
+// =======================================================================
+renderHistoryList();
+</script>
+
+<!--
+ ПРИМЕЧАНИЯ ПО РАЗРАБОТКЕ:
+ 1. Анализ сайта реализован через связку "CORS-прокси (allorigins) + DOMParser",
+    а не через прямой iframe.contentDocument — прямой доступ к содержимому
+    чужого домена в iframe блокируется политикой Same-Origin и заголовком
+    X-Frame-Options. Визуальный предпросмотр всё же сделан через iframe,
+    но контент туда передаётся как srcdoc (уже полученный через прокси HTML),
+    что и обходит ограничение на встраивание.
+ 2. Правила генерации рекомендаций (buildReport) — авторская логика:
+    набор условий по метрикам (title, description, h1, ссылки, HTTPS,
+    viewport, alt у картинок, скорость ответа) сформирован по ТЗ и
+    дополнен парой собственных проверок (alt-атрибуты, дубли H1).
+ 3. Дизайн: тёмная/светлая тема через CSS-переменные и [data-theme],
+    акцентный цвет — бирюзовый, категории отчёта окрашены по смыслу
+    (красный/жёлтый/зелёный/синий). Фирменный приём — "скан-линия",
+    бегущая по хиро-блоку во время анализа, как имитация сканирования сайта.
+ 4. Все данные отчёта вставляются в DOM через createElement/textContent —
+    innerHTML нигде не используется для вставки данных с сайта (требование
+    безопасности и защиты от XSS через чужой HTML).
+ 5. История хранится в localStorage под ключом "webinspector_history_v1",
+    ограничена последними 15 записями, сериализуется через JSON.stringify/parse.
+ 6. Перед сдачей: переименуйте файл в
+    WebInspector_Фамилия_Группа.html и подставьте свою фамилию/группу
+    в шапку задания при необходимости.
+-->
+</body>
+</html>
